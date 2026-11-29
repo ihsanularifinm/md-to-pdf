@@ -1,11 +1,11 @@
 # md-to-pdf
 
-Script ringan tanpa dependency (`zero-dependency`) untuk mengonversi file **Markdown (`.md`)**—lengkap dengan **diagram Mermaid**, tabel, callout, dan checklist—menjadi **PDF A4** yang rapi dan siap dibagikan.
+Script ringan untuk mengonversi file **Markdown (`.md`)**—lengkap dengan **diagram Mermaid**, tabel, callout, dan checklist—menjadi **PDF (A4)** dan/atau **DOCX (Microsoft Word / siap upload ke Google Docs)**.
 
 ## Fitur
 
-- **Tanpa `npm install`** — cukup pakai Node.js + Google Chrome / Microsoft Edge / Chromium yang sudah ada di komputer.
-- **Dukungan Mermaid penuh** — diagram `flowchart`, `sequenceDiagram`, dll. otomatis ter-render tajam ke SVG di dalam PDF.
+- **Export PDF & DOCX** — dukung output `.pdf`, `.docx`, atau keduanya sekaligus (`--both`).
+- **Dukungan Mermaid penuh** — diagram `flowchart`, `sequenceDiagram`, dll. otomatis ter-render tajam ke SVG (untuk PDF) dan gambar PNG resolusi 2x (untuk DOCX).
 - **Tata letak A4 siap cetak/kirim** — setiap heading utama (`##`) otomatis dimulai di halaman baru agar judul tidak menggantung di bawah halaman (bisa dimatikan dengan `--no-page-break`).
 - **Lintas platform** — mendeteksi Chrome/Edge/Chromium otomatis di Windows, macOS, dan Linux (atau lewat `CHROME_PATH`).
 
@@ -13,47 +13,58 @@ Script ringan tanpa dependency (`zero-dependency`) untuk mengonversi file **Mark
 
 - **Node.js** v18 atau lebih baru
 - **Google Chrome**, **Microsoft Edge**, atau **Chromium**
-- Koneksi internet aktif saat konversi (untuk memuat renderer `marked` dan `mermaid` dari CDN)
+- Koneksi internet aktif saat konversi (untuk memuat renderer Mermaid dari CDN)
 
 ## Cara Pakai
 
-### 1. Clone repo
+### 1. Clone repo & install dependency (untuk export `.docx`)
 
 ```bash
 git clone https://github.com/ihsanularifinm/md-to-pdf.git
 cd md-to-pdf
+pnpm install
 ```
 
-### 2. Konversi file Markdown ke PDF
+*(Jika hanya membutuhkan export `.pdf`, script tetap bisa dijalankan tanpa `pnpm install`.)*
+
+### 2. Konversi file Markdown
 
 ```bash
+# Export ke PDF (default)
 node md-to-pdf.mjs example.md
+
+# Export ke DOCX (Microsoft Word / Google Docs)
+node md-to-pdf.mjs example.md --docx
+
+# Export keduanya sekaligus (PDF + DOCX)
+node md-to-pdf.mjs example.md --both
 ```
 
-File PDF akan otomatis dibuat di folder yang sama dengan nama yang sama (`example.pdf`).
+File hasil akan otomatis dibuat di folder yang sama dengan nama yang sama (`example.pdf` / `example.docx`).
 
 ### 3. Opsi tambahan
 
-Menentukan lokasi/nama output sendiri:
+Menentukan lokasi/nama output sendiri (format otomatis mengikuti ekstensi `.pdf` / `.docx`):
 
 ```bash
 node md-to-pdf.mjs ./docs/proposal.md ./output/proposal-final.pdf
+node md-to-pdf.mjs ./docs/proposal.md ./output/proposal-final.docx
 ```
 
 Menonaktifkan pemisahan halaman otomatis per heading `##`:
 
 ```bash
-node md-to-pdf.mjs example.md --no-page-break
+node md-to-pdf.mjs example.md --both --no-page-break
 ```
 
 Menentukan lokasi browser secara manual jika berada di path non-standar:
 
 ```bash
 # macOS / Linux
-CHROME_PATH="/path/to/chrome" node md-to-pdf.mjs example.md
+CHROME_PATH="/path/to/chrome" node md-to-pdf.mjs example.md --both
 
 # Windows (PowerShell)
-$env:CHROME_PATH="C:\Path\To\chrome.exe"; node md-to-pdf.mjs example.md
+$env:CHROME_PATH="C:\Path\To\chrome.exe"; node md-to-pdf.mjs example.md --both
 ```
 
 ## Alternatif Export Tanpa Terminal
@@ -70,7 +81,7 @@ $env:CHROME_PATH="C:\Path\To\chrome.exe"; node md-to-pdf.mjs example.md
 
 | Masalah | Solusi |
 | :--- | :--- |
-| **Diagram Mermaid muncul sebagai teks kode** | Pastikan koneksi internet aktif saat menjalankan script agar library Mermaid termuat. |
-| **Gagal menimpa file PDF (`EBUSY` / terkunci)** | Tutup dulu file PDF lama jika masih terbuka di aplikasi PDF viewer, lalu jalankan ulang. |
+| **Diagram Mermaid tidak muncul** | Pastikan koneksi internet aktif saat menjalankan script agar library Mermaid termuat. |
+| **Gagal menimpa file PDF/DOCX (`EBUSY` / terkunci)** | Tutup dulu file lama jika masih terbuka di PDF viewer atau Microsoft Word, lalu jalankan ulang. |
 | **Diagram terlalu lebar / mengecil** | Gunakan arah `flowchart TD` (atas-bawah) dibanding `flowchart LR` (kiri-kanan) untuk kertas A4 portrait. |
 | **Browser tidak ditemukan** | Set environment variable `CHROME_PATH` ke lokasi `chrome` / `msedge` / `chromium` di komputer Anda. |

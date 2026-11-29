@@ -1,12 +1,10 @@
 #!/usr/bin/env node
 /**
- * Konversi file Markdown (.md) beserta diagram Mermaid ke PDF (A4)
+ * Konversi file Markdown (.md) beserta diagram Mermaid ke PDF (A4) dan/atau DOCX (Word)
  * menggunakan Google Chrome / Microsoft Edge / Chromium headless.
  *
- * Tanpa dependency npm (zero-dependency), cukup Node.js + Chrome/Edge.
- *
  * Cara pakai:
- *   node md-to-pdf.mjs <input.md> [output.pdf] [--no-page-break]
+ *   node md-to-pdf.mjs <input.md> [output] [--format pdf|docx|both] [--docx] [--both] [--no-page-break]
  */
 
 import fs from "node:fs";
@@ -14,14 +12,39 @@ import path from "node:path";
 import os from "node:os";
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
+import { exportMarkdownToDocx } from "./docx-exporter.mjs";
 
 const rawArgs = process.argv.slice(2);
 const noPageBreak = rawArgs.includes("--no-page-break");
-const positionalArgs = rawArgs.filter((arg) => !arg.startsWith("--"));
+
+let format = "pdf";
+const positionalArgs = [];
+for (let i = 0; i < rawArgs.length; i++) {
+  const arg = rawArgs[i];
+  if (arg === "--no-page-break") continue;
+  if (arg === "--docx") {
+    format = "docx";
+  } else if (arg === "--both") {
+    format = "both";
+  } else if (arg === "--format" && rawArgs[i + 1]) {
+    format = rawArgs[++i].toLowerCase();
+  } else if (arg.startsWith("--format=")) {
+    format = arg.split("=")[1].toLowerCase();
+  } else if (!arg.startsWith("--")) {
+    positionalArgs.push(arg);
+  }
+}
+
+if (!["pdf", "docx", "both"].includes(format)) {
+  console.error("Format tidak valid. Pilih: pdf, docx, atau both.");
+  process.exit(1);
+}
 
 const inputArg = positionalArgs[0];
 if (!inputArg) {
-  console.error("Cara pakai: node md-to-pdf.mjs <input.md> [output.pdf] [--no-page-break]");
+  console.error(
+    "Cara pakai: node md-to-pdf.mjs <input.md> [output] [--format pdf|docx|both] [--no-page-break]"
+  );
   process.exit(1);
 }
 
@@ -31,9 +54,16 @@ if (!fs.existsSync(inputPath)) {
   process.exit(1);
 }
 
-const outputPath = positionalArgs[1]
-  ? path.resolve(positionalArgs[1])
-  : inputPath.replace(/\.md$/i, ".pdf");
+// Auto-deteksi format dari ekstensi argumen output jika user tidak memberi flag --format
+if (positionalArgs[1] && format === "pdf" && /\.docx$/i.test(positionalArgs[1])) {
+  format = "docx";
+}
+
+const baseNoExt = inputPath.replace(/\.md$/i, "");
+const pdfOutputPath =
+  format === "pdf" && positionalArgs[1] ? path.resolve(positionalArgs[1]) : `${baseNoExt}.pdf`;
+const docxOutputPath =
+  format === "docx" && positionalArgs[1] ? path.resolve(positionalArgs[1]) : `${baseNoExt}.docx`;
 
 function findBrowser() {
   if (process.env.CHROME_PATH && fs.existsSync(process.env.CHROME_PATH)) {
@@ -259,42 +289,53 @@ const html = `<!DOCTYPE html>
 </body>
 </html>`;
 
-const stamp = Date.now();
-const tmpHtml = path.join(os.tmpdir(), `md-to-pdf-${stamp}.html`);
-const tmpPdf = path.join(os.tmpdir(), `md-to-pdf-${stamp}.pdf`);
-fs.writeFileSync(tmpHtml, html, "utf8");
-
-try {
-  execFileSync(
-    browserPath,
-    [
-      "--headless=new",
-      "--disable-gpu",
-      "--no-sandbox",
-      "--no-pdf-header-footer",
-      "--virtual-time-budget=10000",
-      `--print-to-pdf=${tmpPdf}`,
-      pathToFileURL(tmpHtml).href,
-    ],
-    { stdio: "inherit" }
-  );
-
-  if (!fs.existsSync(tmpPdf)) {
-    console.error("Gagal membuat PDF. Pastikan browser berjalan normal.");
-    process.exit(1);
-  }
+if (format === "pdf" || format === "both") {
+  const stamp = Date.now();
+  const tmpHtml = path.join(os.tmpdir(), `md-to-pdf-${stamp}.html`);
+  const tmpPdf = path.join(os.tmpdir(), `md-to-pdf-${stamp}.pdf`);
+  fs.writeFileSync(tmpHtml, html, "utf8");
 
   try {
-    fs.copyFileSync(tmpPdf, outputPath);
-    console.log(`PDF berhasil dibuat: ${outputPath}`);
-  } catch (err) {
-    console.error(
-      `Gagal menyimpan ke ${outputPath}. Tutup file PDF tersebut jika sedang dibuka di aplikasi lain.`
+    execFileSync(
+      browserPath,
+      [
+        "--headless=new",
+        "--disable-gpu",
+        "--no-sandbox",
+        "--no-pdf-header-footer",
+        "--virtual-time-budget=10000",
+        `--print-to-pdf=${tmpPdf}`,
+        pathToFileURL(tmpHtml).href,
+      ],
+      { stdio: "inherit" }
     );
-    console.error(err.message);
-    process.exit(1);
+
+    if (!fs.existsSync(tmpPdf)) {
+      console.error("Gagal membuat PDF. Pastikan browser berjalan normal.");
+      process.exit(1);
+    }
+
+    try {
+      fs.copyFileSync(tmpPdf, pdfOutputPath);
+      console.log(`PDF berhasil dibuat: ${pdfOutputPath}`);
+    } catch (err) {
+      console.error(
+        `Gagal menyimpan ke ${pdfOutputPath}. Tutup file PDF tersebut jika sedang dibuka di aplikasi lain.`
+      );
+      console.error(err.message);
+      process.exit(1);
+    }
+  } finally {
+    if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
+    if (fs.existsSync(tmpPdf)) fs.unlinkSync(tmpPdf);
   }
-} finally {
-  if (fs.existsSync(tmpHtml)) fs.unlinkSync(tmpHtml);
-  if (fs.existsSync(tmpPdf)) fs.unlinkSync(tmpPdf);
+}
+
+if (format === "docx" || format === "both") {
+  await exportMarkdownToDocx({
+    mdContent,
+    outputPath: docxOutputPath,
+    browserPath,
+    noPageBreak,
+  });
 }
