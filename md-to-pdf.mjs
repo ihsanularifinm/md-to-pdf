@@ -125,12 +125,20 @@ const html = `<!DOCTYPE html>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>${docTitle}</title>
+  <!-- HTML sementara ditulis di folder temp: path gambar/tautan relatif diarahkan ke folder file .md -->
+  <base href="${pathToFileURL(path.dirname(inputPath) + path.sep).href}" />
   <style>
     @page {
       size: A4;
       margin: 13mm 14mm 14mm 14mm;
     }
     * { box-sizing: border-box; }
+    img {
+      max-width: 100%;
+      height: auto;
+      page-break-inside: avoid;
+      break-inside: avoid;
+    }
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
       color: #1f2937;
