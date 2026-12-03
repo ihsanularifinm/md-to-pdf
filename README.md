@@ -7,6 +7,7 @@ Script ringan untuk mengonversi file **Markdown (`.md`)**—lengkap dengan **dia
 - **Export PDF & DOCX** — dukung output `.pdf`, `.docx`, atau keduanya sekaligus (`--both`).
 - **Dukungan Mermaid penuh** — diagram `flowchart`, `sequenceDiagram`, dll. otomatis ter-render tajam ke SVG (untuk PDF) dan gambar PNG resolusi 2x (untuk DOCX).
 - **Tata letak A4 siap cetak/kirim** — setiap heading utama (`##`) otomatis dimulai di halaman baru agar judul tidak menggantung di bawah halaman (bisa dimatikan dengan `--no-page-break`).
+- **Gambar relatif** — `![keterangan](gambar/x.png)` dibaca relatif terhadap folder file `.md` dan diperkecil otomatis agar muat selebar halaman (PDF).
 - **Lintas platform** — mendeteksi Chrome/Edge/Chromium otomatis di Windows, macOS, dan Linux (atau lewat `CHROME_PATH`).
 
 ## Persyaratan
