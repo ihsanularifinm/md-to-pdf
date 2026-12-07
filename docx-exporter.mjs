@@ -2,7 +2,129 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { execFileSync } from "node:child_process";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+/**
+ * Baca dimensi (width, height) dari buffer gambar PNG, JPEG, GIF, atau BMP
+ * tanpa dependency tambahan.
+ */
+function readImageDimensions(buf, type) {
+  if (!buf || buf.length < 24) return null;
+
+  if (type === "png") {
+    if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) {
+      return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
+    }
+    return null;
+  }
+
+  if (type === "gif") {
+    const header = buf.subarray(0, 6).toString("ascii");
+    if (header === "GIF87a" || header === "GIF89a") {
+      return { width: buf.readUInt16LE(6), height: buf.readUInt16LE(8) };
+    }
+    return null;
+  }
+
+  if (type === "bmp") {
+    if (buf[0] === 0x42 && buf[1] === 0x4d && buf.length >= 26) {
+      return { width: Math.abs(buf.readInt32LE(18)), height: Math.abs(buf.readInt32LE(22)) };
+    }
+    return null;
+  }
+
+  if (type === "jpg") {
+    if (buf[0] !== 0xff || buf[1] !== 0xd8) return null;
+    let offset = 2;
+    while (offset + 9 < buf.length) {
+      if (buf[offset] !== 0xff) {
+        offset++;
+        continue;
+      }
+      while (offset < buf.length && buf[offset] === 0xff) offset++;
+      if (offset >= buf.length) break;
+      const marker = buf[offset++];
+      // Standalone markers without length
+      if (marker === 0xd8 || marker === 0xd9 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
+        continue;
+      }
+      if (offset + 2 > buf.length) break;
+      const segLen = buf.readUInt16BE(offset);
+      if (segLen < 2 || offset + segLen > buf.length) break;
+      const isSof =
+        (marker >= 0xc0 && marker <= 0xc3) ||
+        (marker >= 0xc5 && marker <= 0xc7) ||
+        (marker >= 0xc9 && marker <= 0xcb) ||
+        (marker >= 0xcd && marker <= 0xcf);
+      if (isSof && offset + 7 < buf.length) {
+        return {
+          height: buf.readUInt16BE(offset + 3),
+          width: buf.readUInt16BE(offset + 5),
+        };
+      }
+      offset += segLen;
+    }
+    return null;
+  }
+
+  return null;
+}
+
+/**
+ * Muat gambar lokal dari token Markdown `![alt](href)` relatif terhadap `baseDir`.
+ * Mendukung PNG, JPEG/JPG, GIF, dan BMP.
+ */
+function loadLocalImage(href, baseDir) {
+  if (!href || /^https?:\/\//i.test(href) || /^data:/i.test(href)) {
+    return null;
+  }
+
+  let resolvedPath;
+  try {
+    if (/^file:\/\//i.test(href)) {
+      resolvedPath = fileURLToPath(href);
+    } else {
+      const cleaned = href.split(/[?#]/)[0];
+      let decoded = cleaned;
+      try {
+        decoded = decodeURIComponent(cleaned);
+      } catch {
+        // Biarkan apa adanya bila bukan percent-encoding valid
+      }
+      resolvedPath = path.isAbsolute(decoded)
+        ? decoded
+        : path.resolve(baseDir || process.cwd(), decoded);
+    }
+  } catch {
+    return null;
+  }
+
+  if (!fs.existsSync(resolvedPath) || !fs.statSync(resolvedPath).isFile()) {
+    console.warn(`Peringatan: gambar tidak ditemukan untuk DOCX: ${href}`);
+    return null;
+  }
+
+  const ext = path.extname(resolvedPath).toLowerCase().replace(/^\./, "");
+  const typeMap = { png: "png", jpg: "jpg", jpeg: "jpg", gif: "gif", bmp: "bmp" };
+  const docxType = typeMap[ext];
+  if (!docxType) {
+    console.warn(`Peringatan: format gambar .${ext || "?"} belum didukung untuk DOCX: ${href}`);
+    return null;
+  }
+
+  const buffer = fs.readFileSync(resolvedPath);
+  const dims = readImageDimensions(buffer, docxType) || { width: 580, height: 360 };
+  const maxW = 580;
+  const maxH = 740;
+  const ratio = Math.min(maxW / dims.width, maxH / dims.height, 1);
+
+  return {
+    buffer,
+    type: docxType,
+    width: Math.max(1, Math.round(dims.width * ratio)),
+    height: Math.max(1, Math.round(dims.height * ratio)),
+  };
+}
 
 /**
  * Render daftar blok kode Mermaid menjadi PNG resolusi 2x menggunakan
@@ -118,7 +240,7 @@ function renderMermaidToPngs(browserPath, mermaidBlocks) {
   }
 }
 
-export async function exportMarkdownToDocx({ mdContent, outputPath, browserPath, noPageBreak }) {
+export async function exportMarkdownToDocx({ mdContent, outputPath, browserPath, noPageBreak, baseDir }) {
   let docxPkg, markedPkg;
   try {
     docxPkg = await import("docx");
@@ -216,6 +338,27 @@ export async function exportMarkdownToDocx({ mdContent, outputPath, browserPath,
             color: "2563EB",
           })
         );
+      } else if (tok.type === "image") {
+        const img = loadLocalImage(tok.href, baseDir);
+        if (img) {
+          runs.push(
+            new ImageRun({
+              data: img.buffer,
+              transformation: { width: img.width, height: img.height },
+              type: img.type,
+            })
+          );
+        } else {
+          runs.push(
+            new TextRun({
+              text: `[Gambar: ${decodeEntities(tok.text || tok.href || "")}]`,
+              font: FONT_MAIN,
+              size: 18,
+              italics: true,
+              color: "64748B",
+            })
+          );
+        }
       } else if (tok.type === "br") {
         runs.push(new TextRun({ break: 1 }));
       } else if (tok.raw) {
@@ -356,6 +499,30 @@ export async function exportMarkdownToDocx({ mdContent, outputPath, browserPath,
     }
 
     if (t.type === "paragraph") {
+      const nonEmptyTokens = (t.tokens || []).filter(
+        (tk) => !(tk.type === "text" && !(tk.text || "").trim())
+      );
+      const isSingleImage = nonEmptyTokens.length === 1 && nonEmptyTokens[0].type === "image";
+      if (isSingleImage) {
+        const imgTok = nonEmptyTokens[0];
+        const img = loadLocalImage(imgTok.href, baseDir);
+        if (img) {
+          children.push(
+            new Paragraph({
+              alignment: AlignmentType.CENTER,
+              spacing: { before: 80, after: 120 },
+              children: [
+                new ImageRun({
+                  data: img.buffer,
+                  transformation: { width: img.width, height: img.height },
+                  type: img.type,
+                }),
+              ],
+            })
+          );
+          continue;
+        }
+      }
       children.push(
         new Paragraph({
           children: inlineToRuns(t.tokens),

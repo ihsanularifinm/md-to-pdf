@@ -345,5 +345,6 @@ if (format === "docx" || format === "both") {
     outputPath: docxOutputPath,
     browserPath,
     noPageBreak,
+    baseDir: path.dirname(inputPath),
   });
 }
