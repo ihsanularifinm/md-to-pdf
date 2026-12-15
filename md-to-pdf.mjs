@@ -12,7 +12,6 @@ import path from "node:path";
 import os from "node:os";
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
-import { exportMarkdownToDocx } from "./docx-exporter.mjs";
 
 const rawArgs = process.argv.slice(2);
 const noPageBreak = rawArgs.includes("--no-page-break");
@@ -60,10 +59,21 @@ if (positionalArgs[1] && format === "pdf" && /\.docx$/i.test(positionalArgs[1]))
 }
 
 const baseNoExt = inputPath.replace(/\.md$/i, "");
+const customBase = positionalArgs[1]
+  ? path.resolve(positionalArgs[1]).replace(/\.(pdf|docx)$/i, "")
+  : null;
 const pdfOutputPath =
-  format === "pdf" && positionalArgs[1] ? path.resolve(positionalArgs[1]) : `${baseNoExt}.pdf`;
+  format === "pdf" && positionalArgs[1]
+    ? path.resolve(positionalArgs[1])
+    : format === "both" && customBase
+      ? `${customBase}.pdf`
+      : `${baseNoExt}.pdf`;
 const docxOutputPath =
-  format === "docx" && positionalArgs[1] ? path.resolve(positionalArgs[1]) : `${baseNoExt}.docx`;
+  format === "docx" && positionalArgs[1]
+    ? path.resolve(positionalArgs[1])
+    : format === "both" && customBase
+      ? `${customBase}.docx`
+      : `${baseNoExt}.docx`;
 
 function findBrowser() {
   if (process.env.CHROME_PATH && fs.existsSync(process.env.CHROME_PATH)) {
@@ -104,7 +114,11 @@ if (!browserPath) {
 }
 
 const mdContent = fs.readFileSync(inputPath, "utf8");
-const docTitle = path.basename(inputPath, path.extname(inputPath));
+const docTitle = path
+  .basename(inputPath, path.extname(inputPath))
+  .replace(/&/g, "&amp;")
+  .replace(/</g, "&lt;")
+  .replace(/>/g, "&gt;");
 
 const pageBreakCss = noPageBreak
   ? ""
@@ -175,6 +189,10 @@ const html = `<!DOCTYPE html>
       page-break-after: avoid;
       break-after: avoid;
     }
+    h3 + p {
+      page-break-after: avoid;
+      break-after: avoid;
+    }
     p { margin: 0 0 8px 0; }
     blockquote {
       margin: 10px 0;
@@ -209,14 +227,26 @@ const html = `<!DOCTYPE html>
       width: 100%;
       border-collapse: collapse;
       margin: 10px 0 14px 0;
-      font-size: 9.5pt;
+      font-size: 9.2pt;
+    }
+    thead {
+      display: table-header-group;
+    }
+    tr {
       page-break-inside: avoid;
+      break-inside: avoid;
     }
     th, td {
       border: 1px solid #cbd5e1;
-      padding: 7px 9px;
+      padding: 6px 8px;
       text-align: left;
       vertical-align: top;
+    }
+    th[align="right"], td[align="right"] {
+      text-align: right;
+    }
+    th[align="center"], td[align="center"] {
+      text-align: center;
     }
     th {
       background: #f1f5f9;
@@ -267,7 +297,7 @@ const html = `<!DOCTYPE html>
   <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
   <script>
-    const rawMd = ${JSON.stringify(mdContent)};
+    const rawMd = ${JSON.stringify(mdContent).replace(/</g, "\\u003c")};
     marked.setOptions({ gfm: true, breaks: false });
 
     const renderer = new marked.Renderer();
@@ -324,6 +354,7 @@ if (format === "pdf" || format === "both") {
     }
 
     try {
+      fs.mkdirSync(path.dirname(pdfOutputPath), { recursive: true });
       fs.copyFileSync(tmpPdf, pdfOutputPath);
       console.log(`PDF berhasil dibuat: ${pdfOutputPath}`);
     } catch (err) {
@@ -340,6 +371,8 @@ if (format === "pdf" || format === "both") {
 }
 
 if (format === "docx" || format === "both") {
+  fs.mkdirSync(path.dirname(docxOutputPath), { recursive: true });
+  const { exportMarkdownToDocx } = await import("./docx-exporter.mjs");
   await exportMarkdownToDocx({
     mdContent,
     outputPath: docxOutputPath,
